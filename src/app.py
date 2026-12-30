@@ -5,14 +5,31 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 import os
+import secrets
 from pathlib import Path
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
+staff_auth = HTTPBearer(auto_error=False)
+
+
+def require_staff(credentials: HTTPAuthorizationCredentials = Depends(staff_auth)):
+    token = os.environ.get("STAFF_REMOVAL_TOKEN")
+    if not token:
+        raise HTTPException(status_code=503, detail="Staff removal is not configured")
+    if credentials is None or not secrets.compare_digest(
+        credentials.credentials.encode("utf-8"), token.encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Staff authorization required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
@@ -108,7 +125,7 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(activity_name: str, email: str, staff: None = Depends(require_staff)):
     """Unregister a student from an activity."""
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")

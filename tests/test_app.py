@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 from src import app as app_module
 
+STAFF_HEADERS = {"Authorization": "Bearer " + "test-staff-token"}
+
 
 @pytest.fixture
 def activities(monkeypatch):
@@ -27,7 +29,8 @@ def activities(monkeypatch):
 
 
 @pytest.fixture
-def client(activities):
+def client(activities, monkeypatch):
+    monkeypatch.setenv("STAFF_REMOVAL_TOKEN", "test-staff-token")
     with TestClient(app_module.app) as test_client:
         yield test_client
 
@@ -105,6 +108,7 @@ def test_unregister_removes_only_selected_participant_from_selected_activity(cli
     response = client.delete(
         "/activities/Chess%20Club/unregister",
         params={"email": email},
+        headers=STAFF_HEADERS,
     )
 
     assert response.status_code == 200
@@ -126,6 +130,7 @@ def test_unregister_unknown_activity_or_participant(client, activities, activity
     response = client.delete(
         f"/activities/{activity}/unregister",
         params={"email": email},
+        headers=STAFF_HEADERS,
     )
 
     assert response.status_code == 404
@@ -136,7 +141,43 @@ def test_unregister_unknown_activity_or_participant(client, activities, activity
 def test_unregister_requires_email(client, activities):
     original = deepcopy(activities)
 
-    response = client.delete("/activities/Chess%20Club/unregister")
+    response = client.delete(
+        "/activities/Chess%20Club/unregister",
+        headers=STAFF_HEADERS,
+    )
 
     assert response.status_code == 422
+    assert activities == original
+
+
+@pytest.mark.parametrize("authorization", [None, "******", "Basic dGVzdDp0ZXN0"])
+def test_unregister_requires_staff_authorization(client, activities, authorization):
+    original = deepcopy(activities)
+    headers = {"Authorization": authorization} if authorization else {}
+
+    response = client.delete(
+        "/activities/Chess%20Club/unregister",
+        params={"email": "student@example.com"},
+        headers=headers,
+    )
+
+    assert response.status_code == 401
+    assert activities == original
+
+
+@pytest.mark.parametrize("token", [None, ""])
+def test_unregister_disabled_without_staff_token(client, activities, monkeypatch, token):
+    original = deepcopy(activities)
+    if token is None:
+        monkeypatch.delenv("STAFF_REMOVAL_TOKEN")
+    else:
+        monkeypatch.setenv("STAFF_REMOVAL_TOKEN", token)
+
+    response = client.delete(
+        "/activities/Chess%20Club/unregister",
+        params={"email": "student@example.com"},
+        headers=STAFF_HEADERS,
+    )
+
+    assert response.status_code == 503
     assert activities == original
