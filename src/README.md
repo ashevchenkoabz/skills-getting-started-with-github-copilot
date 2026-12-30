@@ -30,7 +30,8 @@ A super simple FastAPI application that allows students to view and sign up for 
 From the repository root, run:
 
 ```
-python -m unittest discover -s tests -v
+python -m pip install -r requirements.txt
+python -m pytest tests -v
 ```
 
 ## API Endpoints
